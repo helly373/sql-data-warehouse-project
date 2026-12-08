@@ -4,7 +4,7 @@ Create Database and Schemas
 =============================================================
 Purpose:
     Creates a new database named 'DataWarehouse' and three schemas
-    for the Medallion architecture: bronze, silver, gold.
+    for the Medallion architecture: bronze, silver , gold.
 
 WARNING:
     If 'DataWarehouse' already exists, this script DROPS it and
