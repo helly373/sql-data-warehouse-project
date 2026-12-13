@@ -1,69 +1,83 @@
 # SQL Data Warehouse Project
 
-A data warehouse built in SQL Server using the Medallion architecture (Bronze, Silver, Gold). It consolidates sales data from two source systems (CRM and ERP) into a clean, analytics-ready model.
+A data warehouse built in SQL Server that turns raw CRM and ERP sales exports into a clean, analytics-ready star schema, using the Medallion architecture (Bronze → Silver → Gold).
 
-> **Status:** In progress. Setup and repository structure complete.
+## What it does
 
-## Project Overview
+Six CSV files from two source systems (a CRM and an ERP) are loaded as-is, cleaned and standardised, then reshaped into three business-friendly views that a BI tool or an analyst can query directly.
 
-- **Goal:** Build a modern data warehouse that integrates CRM and ERP data for sales analytics and reporting.
-- **Sources:** Two systems provided as CSV files (CRM and ERP).
-- **Architecture:** Medallion (Bronze, Silver, Gold) inside a SQL Server data warehouse.
-- **Load method:** Batch processing, full load (truncate and insert).
-- **Consumption (planned):** BI reporting and ad-hoc SQL queries.
-
-## Architecture
-
-![Medallion Architecture](docs/medallion_architecture.png)
-
-| Layer | Purpose | Object type | Transformations |
+| Layer | Holds | Objects | What happens here |
 |---|---|---|---|
-| **Bronze** | Raw data, loaded as-is from the source files | Tables | None |
-| **Silver** | Cleaned and standardized data | Tables | Cleansing, standardization, normalization, derived columns, enrichment |
-| **Gold** | Business-ready data for reporting | Views | Data integration, aggregation, business logic (star schema) |
+| **Bronze** | Raw data, exactly as it came from the CSVs | Tables | Nothing — straight `BULK INSERT` |
+| **Silver** | Cleaned, standardised data | Tables | Deduplication, trimming, code → label mapping, date fixes, derived columns |
+| **Gold** | Business-ready star schema | Views | Joins the two systems together, applies business rules |
 
-## Tech Stack
+![Data Architecture](docs/Diagrams/Data%20Architecture.jpg)
 
-- SQL Server Express, SSMS
-- T-SQL (DDL, stored procedures, BULK INSERT)
-- Git and GitHub
-- Draw.io (architecture diagram), Notion (project planning)
+### The Gold star schema
 
-## Repository Structure
+- `gold.dim_customers` — one row per customer (CRM details + ERP birthdate, gender, country)
+- `gold.dim_products` — one row per current product (CRM product + ERP category)
+- `gold.fact_sales` — one row per sales order line, joined to both dimensions by surrogate key
+
+Full column-by-column definitions are in [`docs/data_catalog.md`](docs/data_catalog.md).
+
+## Repository structure
 
 ```
-sql-data-warehouse/
-├── datasets/        # Source CSV files (CRM and ERP)
-├── docs/            # Architecture diagram, naming conventions, data catalog
 ├── scripts/
-│   ├── init_database.sql
-│   ├── bronze/      # DDL and load procedure for the raw layer
-│   ├── silver/      # DDL and load procedure for the cleaned layer
-│   └── gold/        # Views for the star schema
-├── tests/           # Data quality checks
-└── README.md
+│   ├── init_database.sql              # Creates the DataWarehouse DB + bronze/silver/gold schemas
+│   ├── bronze/
+│   │   ├── create_tables.sql          # DDL for the raw tables
+│   │   └── load_data.sql              # bronze.load_bronze — BULK INSERT from the CSVs
+│   ├── silver/
+│   │   ├── create_tables.sql          # DDL for the cleaned tables
+│   │   └── transform_data.sql         # silver.load_silver — all cleaning logic
+│   ├── gold/
+│   │   ├── dim_customers.sql          # Views making up the star schema
+│   │   ├── dim_products.sql
+│   │   └── fact_sales.sql
+│   └── tests/                         # Data quality checks per layer
+├── docs/
+│   ├── data_catalog.md                # Gold layer column reference
+│   ├── Diagrams/                      # Architecture, data flow, integration, data model (JPG)
+│   └── source/                        # Editable draw.io files for those diagrams
+└── LICENSE
 ```
 
-## Progress
+The source CSVs are not committed — see below.
 
-- [x] Requirements analysis and architecture design
-- [x] Naming conventions defined
-- [x] Git repository and project structure set up
-- [ ] Database and schemas created
-- [ ] Bronze layer
-- [ ] Silver layer
-- [ ] Gold layer (star schema)
-- [ ] Documentation (data catalog, data flow diagram)
+## How to run
 
+You need SQL Server (Express is fine) and SSMS.
 
-## How to Run
+1. Put the six CSVs in a folder SQL Server can read, in two subfolders: `source_crm/` (`cust_info.csv`, `prd_info.csv`, `sales_details.csv`) and `source_erp/` (`cust_az12.csv`, `loc_a101.csv`, `px_cat_g1v2.csv`).
+2. Update the file paths inside `scripts/bronze/load_data.sql` to match that folder.
+3. Run the scripts in this order:
 
-(Fill in once the scripts work.)
-1. Install SQL Server Express and SSMS.
-2. Place the CSV files in a folder SQL Server can read and update the paths in the Bronze load script.
-3. Run `scripts/init_database.sql`, then the Bronze, Silver and Gold scripts in order.
+```sql
+-- 1. Database and schemas  (WARNING: drops DataWarehouse if it exists)
+:r scripts/init_database.sql
 
+-- 2. Bronze
+:r scripts/bronze/create_tables.sql
+EXEC bronze.load_bronze;
+
+-- 3. Silver
+:r scripts/silver/create_tables.sql
+EXEC silver.load_silver;
+
+-- 4. Gold (run each of the three view scripts)
+```
+
+Then run the scripts in `scripts/tests/` — every query marked *"Expectation: No Result"* should return zero rows.
+
+Loads are **full loads**: each table is truncated before it is reloaded, so the whole pipeline can be re-run at any time.
+
+## Tech stack
+
+SQL Server Express · SSMS · T-SQL (DDL, stored procedures, `BULK INSERT`, window functions) · draw.io · Git
 
 ## Credits
 
-Built by following the [SQL Data Warehouse from Scratch tutorial](https://www.youtube.com/watch?v=9GVqKuTVANE&t=2758s) by DATA WITH BARAA. Documentation and any modifications are my own.
+Built by following the [SQL Data Warehouse from Scratch](https://www.youtube.com/watch?v=9GVqKuTVANE) tutorial by Data With Baraa. Documentation and modifications are my own.
